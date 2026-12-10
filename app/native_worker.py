@@ -45,7 +45,9 @@ def review(request: ReviewRequest):
                         "app/mpc/gemma_confidential_credit_yen.mpc", "app/mpc/confidential_credit_export.py",
                         "app/mpc/official_spdz_export.py", "app/mpc/learned_fusion_export.py",
                         "app/mpc/split_head_export.py", "app/mpc/gemma_numerics.py",
-                        "app/cases.py", "app/schemas.py", "app/features.py", "app/oracle.py", "app/policy.py"]
+                        "app/cases.py", "app/schemas.py", "app/features.py", "app/oracle.py", "app/policy.py",
+                        "app/data/confidential-credit-live/source.json", "app/data/confidential-credit-live/train.json",
+                        "app/data/confidential-credit-live/public-weights.txt"]
         backend = os.environ.get("UMBRA_MPC_BACKEND", "docker")
         if backend == "native-processes":
             source_names += ["app/mpc/native_process_runtime.py", "app/cloud_evidence.py", "app/cloud_entrypoint.py"]

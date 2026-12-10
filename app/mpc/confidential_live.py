@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
-import shutil
 import time
 
 import numpy as np
@@ -78,6 +78,32 @@ def integer_yen_features(target, prompts, refs, yen_rows, facilities, horizons):
     return joint
 
 
+def verified_artifact(name, source):
+    data = (ARTIFACT / name).read_bytes()
+    if hashlib.sha256(data).hexdigest() != source["sha256"][name]:
+        raise RuntimeError(f"Frozen fusion artifact changed: {name}")
+    return data
+
+
+def projection_identity(source, original_parameters):
+    return {"source": source, "checkpoint_revision": REVISION,
+            "original_parameter_sha256": original_parameters, "training_rows": 64,
+            "evaluation_used": False, "fusion_training_executed": False}
+
+
+def load_projections(path, receipt_path, source, original_parameters):
+    receipt = json.loads(receipt_path.read_text())
+    for name, expected in projection_identity(source, original_parameters).items():
+        if receipt.get(name) != expected:
+            raise RuntimeError(f"Recovered projections do not match the current {name}")
+    payload = path.read_bytes()
+    checksum = hashlib.sha256(payload).hexdigest()
+    if checksum != receipt.get("projection_sha256"):
+        raise RuntimeError("Recovered projections changed")
+    with np.load(io.BytesIO(payload), allow_pickle=False) as archive:
+        return dict(archive), checksum
+
+
 @lru_cache(maxsize=1)
 def runtime():
     import torch
@@ -96,42 +122,53 @@ def runtime():
     before = state_digest(model)
     anchors = np.stack([_llm_embed_text(model, tokenizer, text)[0] for text in POLICY_ANCHORS])
     neutral = _llm_embed_text(model, tokenizer, "General financial review.")[0]
-    projections = ARTIFACT / "projections.npz"
     source = json.loads((ARTIFACT / "source.json").read_text())
-    for name in ("train.json", "public-weights.txt"):
-        if digest(ARTIFACT / name) != source["sha256"][name]:
-            raise RuntimeError(f"Frozen fusion artifact changed: {name}")
-    if not projections.exists():
-        train = json.loads((ARTIFACT / "train.json").read_text())
-        if len(train) != 64 or any(row["group"] != "train" for row in train):
-            raise RuntimeError("Projection recovery must use only the original 64 training examples")
-        prompts = [_extract_policy_gates_with_gemma(model, tokenizer, SYSTEM_PROMPTS[b], anchors, neutral)[1] for b in OWNER_BANKS]
-        pm, pc = _fit_pca(np.stack(prompts), 3)
-        target_raw, reference_raw = [], [[], [], []]
-        for row in train:
-            target_raw.append(encode_credit_target_p0_only(0, row["query"], SYSTEM_PROMPTS["harbor"], model, tokenizer)[1])
-            for party, bank in enumerate(OWNER_BANKS):
-                reference_raw[party].append(encode_reference_vault(party, bank, row["facts"][party], SYSTEM_PROMPTS[bank], None, model, tokenizer)[1])
-        tm, tc = _fit_pca(np.stack(target_raw), 4)
-        rm, rc = _fit_pca(np.concatenate([np.stack(x) for x in reference_raw]), 6)
-        np.savez(projections, prompt_mean=pm, prompt_components=pc,
-                 target_mean=tm, target_components=tc, ref_mean=rm, ref_components=rc)
-        (ARTIFACT / "projection-receipt.json").write_text(json.dumps({
-            "projection_sha256": digest(projections), "training_rows": 64,
-            "evaluation_used": False, "fusion_training_executed": False,
-            "checkpoint_revision": REVISION, "original_parameter_sha256": before,
-            "source": source, "setup_seconds": time.monotonic()-started,
-        }, indent=2))
-    projection_receipt = json.loads((ARTIFACT / "projection-receipt.json").read_text())
-    if digest(projections) != projection_receipt["projection_sha256"]:
-        raise RuntimeError("Recovered projections changed")
-    return model, tokenizer, anchors, neutral, dict(np.load(projections)), before
+    train_bytes = verified_artifact("train.json", source)
+    verified_artifact("public-weights.txt", source)
+    projections = ARTIFACT / "projections.npz"
+    receipt_path = ARTIFACT / "projection-receipt.json"
+    # A fully populated cache can be mounted read-only in serving containers.
+    if not projections.is_file() or not receipt_path.is_file():
+        from filelock import FileLock
+        from tempfile import TemporaryDirectory
+        with FileLock(str(projections) + ".lock"):
+            if not projections.is_file() or not receipt_path.is_file():
+                train = json.loads(train_bytes)
+                if len(train) != 64 or any(row["group"] != "train" for row in train):
+                    raise RuntimeError("Projection recovery must use only the original 64 training examples")
+                prompts = [_extract_policy_gates_with_gemma(model, tokenizer, SYSTEM_PROMPTS[b], anchors, neutral)[1] for b in OWNER_BANKS]
+                pm, pc = _fit_pca(np.stack(prompts), 3)
+                target_raw, reference_raw = [], [[], [], []]
+                for row in train:
+                    target_raw.append(encode_credit_target_p0_only(0, row["query"], SYSTEM_PROMPTS["harbor"], model, tokenizer)[1])
+                    for party, bank in enumerate(OWNER_BANKS):
+                        reference_raw[party].append(encode_reference_vault(party, bank, row["facts"][party], SYSTEM_PROMPTS[bank], None, model, tokenizer)[1])
+                tm, tc = _fit_pca(np.stack(target_raw), 4)
+                rm, rc = _fit_pca(np.concatenate([np.stack(x) for x in reference_raw]), 6)
+                with TemporaryDirectory(dir=ARTIFACT) as temp:
+                    tmp = Path(temp)
+                    archive = tmp / projections.name
+                    np.savez(archive, prompt_mean=pm, prompt_components=pc, target_mean=tm,
+                             target_components=tc, ref_mean=rm, ref_components=rc)
+                    record = projection_identity(source, before) | {
+                        "projection_sha256": digest(archive), "setup_seconds": time.monotonic()-started,
+                    }
+                    receipt = tmp / receipt_path.name
+                    receipt.write_text(json.dumps(record, indent=2))
+                    archive.replace(projections)
+                    receipt.replace(receipt_path)
+    arrays, projection_sha = load_projections(projections, receipt_path, source, before)
+    return model, tokenizer, anchors, neutral, arrays, before, source, projection_sha
 
 
 def prepare(root: Path, output: Path, manifest: dict) -> dict:
     """Called inside the existing sealed, atomic outcome-first launch."""
     started = time.monotonic()
-    model, tokenizer, anchors, neutral, pca, before = runtime()
+    model, tokenizer, anchors, neutral, pca, before, source, projection_sha = runtime()
+    if json.loads((ARTIFACT / "source.json").read_text()) != source:
+        raise RuntimeError("Serving projection and current fusion source differ")
+    verified_artifact("train.json", source)
+    weights = verified_artifact("public-weights.txt", source)
     case = get_case(manifest["live_credit_case"])
     query = _query_payload(case.query)
     # Structured public fixtures are the authoritative ledgers, also shown in UI.
@@ -150,7 +187,7 @@ def prepare(root: Path, output: Path, manifest: dict) -> dict:
                        "policy_gates": gates.tolist(), "integer_yen_inputs": 14})
     joint = integer_yen_features(target, prompts, refs, [[row] for row in yen],
                                  [query["facility_amount"]], [query["horizon_months"]])
-    raw_weights = np.array([int(x) for x in (ARTIFACT/"public-weights.txt").read_text().split()], dtype=np.int64)
+    raw_weights = np.array([int(x) for x in weights.split()], dtype=np.int64)
     w1, b1 = raw_weights[:1536].reshape(32, 48), raw_weights[1536:1568]
     w2, b2 = raw_weights[1568:1856].reshape(9, 32), raw_weights[1856:1865]
     # Verify the actual encoded features and products fit the pinned sfix format.
@@ -162,7 +199,8 @@ def prepare(root: Path, output: Path, manifest: dict) -> dict:
     predicted = int(scores[0, :4].argmax())
     logic = factual_logic_q24(joint, np.array([predicted]))[0].tolist()
     truth_class, truth_logic = _truth_logic_vector(facts, query)  # evaluation only; never the released result
-    if state_digest(model) != before:
+    after = state_digest(model)
+    if after != before:
         raise RuntimeError("Original Gemma parameters changed")
     bundle = output/"bundle"
     bundle.mkdir()
@@ -174,15 +212,15 @@ def prepare(root: Path, output: Path, manifest: dict) -> dict:
         path.parent.mkdir(parents=True)
         path.write_text("\n".join(map(str, lines))+"\n")
         inputs[relative] = digest(path)
-    shutil.copy2(ARTIFACT/"public-weights.txt", bundle/"public-weights.txt")
+    (bundle/"public-weights.txt").write_bytes(weights)
     result = {
         "checkpoint_revision": REVISION, "checkpoint_weight_sha256": CHECKPOINT_SHA,
-        "original_parameter_sha256_before": before, "original_parameter_sha256_after": before,
+        "original_parameter_sha256_before": before, "original_parameter_sha256_after": after,
         "weights_modified": False, "training_executed": False,
         "encoder_executed_this_request": True, "gemma_forward_calls_this_request": 7,
         "case_count": 1, "integer_yen": True, "input_sha256": inputs,
         "public_weights_sha256": digest(bundle/"public-weights.txt"),
-        "projection_sha256": digest(ARTIFACT/"projections.npz"),
+        "projection_sha256": projection_sha,
         "target_encoder": t_meta, "reference_encoders": audits,
         "input_fingerprint": hashlib.sha256(json.dumps({"query": query, "facts": facts, "prompts": SYSTEM_PROMPTS}, sort_keys=True).encode()).hexdigest(),
         "gemma_and_export_seconds": time.monotonic()-started,

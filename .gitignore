@@ -27,4 +27,5 @@ build/
 *.safetensors
 /app/gemma/official_head.npz
 /app/data/confidential-credit-live/projections.npz
+/app/data/confidential-credit-live/projections.npz.lock
 /app/data/confidential-credit-live/projection-receipt.json
