@@ -1,0 +1,205 @@
+{
+  "mode": "recorded_native",
+  "synthetic_only": true,
+  "experiment_id": "umbra-confidential-credit-recheck-20261016-001",
+  "receipt_sha256": "035c87a3ae70ff48f6f8c2c3de893289fff40776861e2b0cbe1bc726c19e3448",
+  "contract_id": "umbra-confidential-credit-factual-logic-v2",
+  "contract_sha256": "0d49e370120be07dafe61bfa6e4ce29aabb28a151dc1ef4985e5501babf053a1",
+  "cohort_note": "32 synthetic holdout cases and4 authored cases, reused for development; not a fresh blind evaluation",
+  "evaluation_summary": {
+    "all_36": {
+      "count": 36,
+      "full_mpc_decision_accuracy": 1.0,
+      "full_mpc_logic_exact_accuracy": 1.0,
+      "solo_p0_only_decision_accuracy": 0.3055555555555556,
+      "solo_p0_only_logic_exact_accuracy": 0.027777777777777776,
+      "no_system_prompts_decision_accuracy": 0.4722222222222222,
+      "no_system_prompts_logic_exact_accuracy": 0.08333333333333333,
+      "no_target_alignment_decision_accuracy": 0.5,
+      "no_target_alignment_logic_exact_accuracy": 0.05555555555555555
+    },
+    "holdout_32": {
+      "count": 32,
+      "full_mpc_decision_accuracy": 1.0,
+      "full_mpc_logic_exact_accuracy": 1.0,
+      "solo_p0_only_decision_accuracy": 0.28125,
+      "solo_p0_only_logic_exact_accuracy": 0.0,
+      "no_system_prompts_decision_accuracy": 0.46875,
+      "no_system_prompts_logic_exact_accuracy": 0.03125,
+      "no_target_alignment_decision_accuracy": 0.5,
+      "no_target_alignment_logic_exact_accuracy": 0.0
+    },
+    "authored_4": {
+      "count": 4,
+      "full_mpc_decision_accuracy": 1.0,
+      "full_mpc_logic_exact_accuracy": 1.0,
+      "solo_p0_only_decision_accuracy": 0.5,
+      "solo_p0_only_logic_exact_accuracy": 0.25,
+      "no_system_prompts_decision_accuracy": 0.5,
+      "no_system_prompts_logic_exact_accuracy": 0.5,
+      "no_target_alignment_decision_accuracy": 0.5,
+      "no_target_alignment_logic_exact_accuracy": 0.5
+    }
+  },
+  "benchmark": {
+    "compile_seconds": 0.9869566790293902,
+    "native_seconds_36_cases": 0.463737,
+    "global_data_sent_mb": 26.6234,
+    "foreign_party_output_lines": 0
+  },
+  "cases": {
+    "horizon-balloon": {
+      "case_id": "horizon-balloon",
+      "group": "authored",
+      "authored_class": "need_info",
+      "released_class": "need_info",
+      "released_class_match": true,
+      "authored_logic_bits": [
+        1,
+        1,
+        0,
+        1,
+        0
+      ],
+      "released_logic_bits": [
+        1,
+        1,
+        0,
+        1,
+        0
+      ],
+      "released_logic_codes": [
+        "balloon_in_horizon",
+        "conditional_inflow_material",
+        "liquidity_gap_if_condition_fails"
+      ],
+      "released_logic_exact_match": true,
+      "mpc_matches_fixed_reference": true,
+      "ablations": {
+        "solo_p0_only_class": "continue",
+        "solo_p0_only_class_match": false,
+        "solo_p0_only_logic_match": false,
+        "no_system_prompts_class": "continue",
+        "no_system_prompts_class_match": false,
+        "no_system_prompts_logic_match": false,
+        "no_target_alignment_class": "continue",
+        "no_target_alignment_class_match": false,
+        "no_target_alignment_logic_match": false
+      },
+      "case_document_sha256": "ea9079588404ed968cbcc7b57c28c940d611bfc6d93ac3901419fc8ef1b3caf0"
+    },
+    "clear-water": {
+      "case_id": "clear-water",
+      "group": "authored",
+      "authored_class": "continue",
+      "released_class": "continue",
+      "released_class_match": true,
+      "authored_logic_bits": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "released_logic_bits": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "released_logic_codes": [],
+      "released_logic_exact_match": true,
+      "mpc_matches_fixed_reference": true,
+      "ablations": {
+        "solo_p0_only_class": "continue",
+        "solo_p0_only_class_match": true,
+        "solo_p0_only_logic_match": true,
+        "no_system_prompts_class": "continue",
+        "no_system_prompts_class_match": true,
+        "no_system_prompts_logic_match": true,
+        "no_target_alignment_class": "continue",
+        "no_target_alignment_class_match": true,
+        "no_target_alignment_logic_match": true
+      },
+      "case_document_sha256": "bb1161476f2b12484af837217981165a52ca4d316bb39118bfc93ec1287acad2"
+    },
+    "double-pledge": {
+      "case_id": "double-pledge",
+      "group": "authored",
+      "authored_class": "inconsistency",
+      "released_class": "inconsistency",
+      "released_class_match": true,
+      "authored_logic_bits": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "released_logic_bits": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "released_logic_codes": [
+        "instrument_overlap"
+      ],
+      "released_logic_exact_match": true,
+      "mpc_matches_fixed_reference": true,
+      "ablations": {
+        "solo_p0_only_class": "continue",
+        "solo_p0_only_class_match": false,
+        "solo_p0_only_logic_match": false,
+        "no_system_prompts_class": "continue",
+        "no_system_prompts_class_match": false,
+        "no_system_prompts_logic_match": false,
+        "no_target_alignment_class": "inconsistency",
+        "no_target_alignment_class_match": true,
+        "no_target_alignment_logic_match": true
+      },
+      "case_document_sha256": "99b40a686c7b65110810f9f1d678fbbeaf49c559cf6d58b5cb408ac0265ddad8"
+    },
+    "dry-well": {
+      "case_id": "dry-well",
+      "group": "authored",
+      "authored_class": "infeasible",
+      "released_class": "infeasible",
+      "released_class_match": true,
+      "authored_logic_bits": [
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "released_logic_bits": [
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "released_logic_codes": [
+        "balloon_in_horizon",
+        "liquidity_gap_unconditional"
+      ],
+      "released_logic_exact_match": true,
+      "mpc_matches_fixed_reference": true,
+      "ablations": {
+        "solo_p0_only_class": "infeasible",
+        "solo_p0_only_class_match": true,
+        "solo_p0_only_logic_match": false,
+        "no_system_prompts_class": "infeasible",
+        "no_system_prompts_class_match": true,
+        "no_system_prompts_logic_match": true,
+        "no_target_alignment_class": "continue",
+        "no_target_alignment_class_match": false,
+        "no_target_alignment_logic_match": false
+      },
+      "case_document_sha256": "b28cba56acf1e802a4c869d371fc5883a1d6396fe519a8faba997acb63b9064f"
+    }
+  }
+}

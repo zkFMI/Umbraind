@@ -1,0 +1,8 @@
+{
+  "parent_receipt_sha256": "035c87a3ae70ff48f6f8c2c3de893289fff40776861e2b0cbe1bc726c19e3448",
+  "fusion_training_executed": false,
+  "sha256": {
+    "public-weights.txt": "f328e6cdb4a4ab37a5d03a538bcd9284064c20d02978519305e20b5129e9444b",
+    "train.json": "3f3b842849bea46e160ae67abac1aa1a17e021ce503c481e1994e30dffc39560"
+  }
+}

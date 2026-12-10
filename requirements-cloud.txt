@@ -1,0 +1,4 @@
+-r requirements.txt
+transformers==5.17.0
+huggingface-hub>=0.25.0
+google-cloud-storage>=2.18.0

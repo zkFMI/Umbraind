@@ -1,0 +1,46 @@
+{
+  "contract_id": "umbra-frozen-gemma-learned-fusion-v1",
+  "stage": "RUN_ROUGH_END_TO_END_AND_OBSERVE_FINAL_METRIC",
+  "objective": "Train only a small fusion MLP on separate public synthetic data, compare frozen original head on paired unseen examples, run secret native classification and outputDP",
+  "compute_parties": 3,
+  "corrupt_threshold": 1,
+  "runtime_engine": "spdz-wise",
+  "model_profile": "official-270m",
+  "architecture": "owner-local18-learned-fusion-dp",
+  "population": {
+    "training": 64,
+    "holdout": 32,
+    "authored_evaluation": [
+      "horizon-balloon",
+      "clear-water",
+      "double-pledge",
+      "dry-well"
+    ],
+    "training_seed": 2026101501,
+    "holdout_seed": 2026101502
+  },
+  "primary_metric": "Mean expected outputRR agreement with synthetic truth over all36 evaluation cases; separately report32 holdout and4 authored, preDP reference accuracy, actual DP releases, paired original-head comparison",
+  "single_change": "Replace sum/original LM head with public learned concatenation Linear1920x32/ReLU/Linear32x4, including training-input-only normalization folded into learned first layer",
+  "reference": [
+    "https://docs.pytorch.org/docs/2.11/generated/torch.nn.Linear.html",
+    "https://docs.pytorch.org/docs/2.11/generated/torch.nn.ReLU.html"
+  ],
+  "constraints": [
+    "Original Gemma3-270m-it checkpoint fixed; no gradients on original parameters",
+    "Only new fusion61604parameters learned",
+    "No authored or holdout evaluation data used for learning or normalization",
+    "Public training data synthetic only; same bank-local owner prompts as original-head baseline",
+    "Only randomized4class output toP0",
+    "No oracle fallback in inference",
+    "epsilon3 research example; no adoption threshold"
+  ],
+  "prediction": {
+    "reference_accuracy": 0.5,
+    "expected_dp_accuracy": 0.4566828,
+    "native_seconds": 0.3,
+    "end_to_end_seconds": 90
+  },
+  "likely_prediction_error": "64 training examples may not teach numeric aggregation/cross-bank relationships from final-token representations; first unseen cohort may be noisy",
+  "promotion": "smoke_only; no adoption decision or claim about real banking population",
+  "rejection": "Execution blocked only for incorrect/impossible execution, invalid evidence or concrete security/destructive risk; metric values do not reject possibilities"
+}

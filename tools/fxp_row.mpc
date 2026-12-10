@@ -1,0 +1,34 @@
+# Diagnostic only. Runs gemma_official.mpc's row norm, without the
+# learned scale, on two public vectors: the last token's final norm input
+# and the largest-activation row the plaintext probe found.
+from Compiler.types import sfix, cfix, Matrix
+from Compiler.library import for_range, print_ln, public_input
+from Compiler import mpc_math
+
+sfix.set_precision(24, 48)
+cfix.set_precision(24, 48)
+program.use_split(3)
+
+
+def load_row(tag):
+    row = Matrix(1, 640, sfix)
+    @for_range(640)
+    def _(i):
+        row[0][i] = sfix(cfix._new(public_input()))
+    values = row[0].get_vector()
+    total = (values * values).sum()
+    variance = total / 640
+    root = mpc_math.sqrt(variance + 1e-6)
+    out = Matrix(1, 640, sfix)
+    out.assign_vector(values * (1 / root))
+    print_ln(tag + '_SUMSQ %s', total.reveal())
+    print_ln(tag + '_VAR %s', variance.reveal())
+    print_ln(tag + '_ROOT %s', root.reveal())
+    @for_range(640)
+    def _(i):
+        print_ln(tag + '_OUT %s', out[0][i].reveal())
+
+
+load_row('FINAL')
+load_row('WORST')
+print_ln('ROW_DONE')

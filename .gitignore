@@ -1,0 +1,30 @@
+.venv/
+app/gemma/official_runtime/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+# Local experiment archives include protocol secret keys and raw runtime data.
+.codex/project-memory/evidence/
+.DS_Store
+*.egg-info/
+dist/
+build/
+.idea/
+.vscode/
+
+# Local model material, credentials, party inputs and generated run artifacts.
+/.codex/
+/requests/
+/runs/
+**/Player-Data/
+*.pem
+*.key
+*.safetensors
+/app/gemma/official_head.npz
+/app/data/confidential-credit-live/projections.npz
+/app/data/confidential-credit-live/projection-receipt.json

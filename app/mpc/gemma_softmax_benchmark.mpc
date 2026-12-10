@@ -1,0 +1,52 @@
+# Same public causal/sliding masks; compare dense rows with public-window rows.
+from Compiler.types import sfix, cfix, Matrix, regint
+from Compiler.library import for_range, public_input, print_ln_to, print_ln, break_point, start_timer, stop_timer
+from Compiler import util
+import sys
+sys.path.insert(0, 'Programs/Source')
+from gemma_numerics import masked_softmax
+
+sfix.set_precision(24, 48)
+cfix.set_precision(24, 48)
+program.use_split(3)
+ROWS, WIDTH, GROUP = (int(x) for x in program.args[1:4])
+POSITIONS = (0, 15, 16, 127, 256, 511, 512, 583)
+assert ROWS == 16 and WIDTH == 584 and GROUP == 16
+scores = Matrix(ROWS, WIDTH, sfix)
+scores.input_from(0)
+expected = Matrix(ROWS, WIDTH, cfix)
+@for_range(ROWS * WIDTH)
+def _(i):
+    expected.assign_vector(cfix._new(public_input()), i)
+break_point('softmax-benchmark-inputs-ready')
+
+outputs = []
+for timer, packed in ((1, False), (2, True), (3, True), (4, False)):
+    result = Matrix(ROWS, WIDTH, sfix)
+    result.assign_all(0)
+    print_ln('UMBRA_PERF_PHASE %s packed=%s', timer, int(packed))
+    start_timer(timer)
+    for case in range(ROWS):
+        position, full = POSITIONS[case % 8], case >= 8
+        first = position // GROUP * GROUP
+        lower = max(0, first + 1 - 512) if packed and not full else 0
+        upper = min(WIDTH, first + GROUP) if packed else WIDTH
+        values = scores[case].get_vector(lower, upper - lower)
+        keys = regint.inc(upper - lower) + lower
+        valid = (keys <= position) * (full + (1 - full) * (keys > position - 512))
+        result[case].assign_vector(masked_softmax(values, scores[case][position], valid), lower)
+        break_point('softmax-benchmark-row')
+    stop_timer(timer)
+    outputs.append(result)
+
+def error(a, b):
+    delta = a - b
+    absolute = (delta > 0).if_else(delta, -delta)
+    return util.tree_reduce(lambda a, b: (a > b).if_else(a, b), absolute)
+
+for i, result in enumerate(outputs):
+    print_ln_to(0, 'UMBRA_SOFTMAX_ERROR %s %s', i + 1,
+                error(result.get_vector(), expected.get_vector()).reveal_to(0))
+for a, b in ((0, 1), (3, 2)):
+    print_ln_to(0, 'UMBRA_SOFTMAX_PAIR %s %s', a + 1,
+                error(outputs[a].get_vector(), outputs[b].get_vector()).reveal_to(0))

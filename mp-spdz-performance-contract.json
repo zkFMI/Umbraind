@@ -1,0 +1,51 @@
+{
+  "contract_id": "umbra-component-performance-v2",
+  "stage": "RUN_ROUGH_END_TO_END_AND_OBSERVE_FINAL_METRIC",
+  "objective": "Observe native dense versus public-window Softmax cost with unchanged expressions and masks; no adoption threshold",
+  "compute_parties": 3,
+  "corrupt_threshold": 1,
+  "runtime_engine": "spdz-wise",
+  "model_profile": "official-270m",
+  "component_only": true,
+  "first_population": {
+    "rows": 16,
+    "width": 584,
+    "positions": [
+      0,
+      15,
+      16,
+      127,
+      256,
+      511,
+      512,
+      583
+    ],
+    "masks": [
+      "sliding512",
+      "full"
+    ],
+    "order": [
+      "dense",
+      "packed",
+      "packed",
+      "dense"
+    ]
+  },
+  "primary_metric": "Report baseline/candidate native times, speed ratio, numerical differences, communication and memory without an adoption decision.",
+  "baseline": "Existing full584-wide maskedSoftmax perrow; same fixedpoint exp2/reciprocal and threeparty malicious protocol",
+  "hard_gates": [
+    "Exact original operator/precision and native3partySPDZWise/image/TLS; no reveal of input/hidden",
+    "Only P0 sees declared aggregate errors on the public fixture",
+    "Each run has own sealed source/fixture/contract and atomic claim",
+    "Native8GiB perparty limit, retain natural exits/OOM/resource/communication evidence",
+    "No full-model, security-acceptance or task-quality claim"
+  ],
+  "prediction": 1.5,
+  "likely_prediction_error": "Distinct vector widths or preprocessing cache allocation offset the reduced number of secret elements",
+  "promotion": "Smoke observations only; no agent-defined adoption threshold or whole-model/production acceptance claim.",
+  "rejection": "Only impossible execution or malformed/missing/nonfinite observations block interpretation. Measured speed/error values do not by themselves reject a candidate.",
+  "preflight": "Bind immutable full-width fixture/source/image and immediately execute both complete kernels through existing runner",
+  "postflight": "Hash native timers/errors/partylogs/resources; record once in ledger",
+  "reference_original_contract_sha256": "095b4004d92b59a1efa7ae9ccbf230c72456f438feb90d3e9de09cf494429aea",
+  "supersedes_sha256": "78fecefe7bee859cb808bc6a09fc868c4bdb935bbc62f670ec4e1cfcc311e69a"
+}

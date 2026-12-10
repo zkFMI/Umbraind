@@ -1,0 +1,19 @@
+{
+  "contract_id": "umbraind-live-frozen270m-integer-yen-v3",
+  "stage": "RUN_ROUGH_END_TO_END_AND_OBSERVE_FINAL_METRIC",
+  "objective": "Web operation runs original frozen270M and real native3party MPC anew; currency aggregates and shortage comparisons use integer JPY before neural quantization",
+  "compute_parties": 3,
+  "corrupt_threshold": 1,
+  "runtime_engine": "spdz-wise",
+  "model_profile": "official-270m",
+  "architecture": "secret-target-ref-sysprompt-p0-reveal",
+  "runtime_backends": ["docker", "native-processes"],
+  "execution_layout": "Either three native containers on one host, or three native processes inside one Cloud Run container; neither establishes independent operators",
+  "population": "One selected public synthetic request per atomic launch; four authored cases plus four fixed integer-yen examples including a one-yen shortage within the same former Q24 bin",
+  "primary_metric": "Observed P0-only native class and factual5flags for the actual current input; actual model and native elapsed time",
+  "prediction": {"class_and_logic_match": 1.0, "warm_request_seconds": 8},
+  "likely_prediction_error": "Learned classifier may not generalize to new yen-boundary representations despite exact secret flags; measure without substituting truth labels",
+  "constraints": ["Original Gemma frozen at exact pinned checkpoint", "Existing fusion weights retained, projections recovered from64train only", "No recorded verdict or oracle substitution", "P0-only exact output; no outputDP claim", "Synthetic inspector on one host is not independent bank deployment"],
+  "promotion": "smoke_only; operational evidence, not a generalization campaign",
+  "rejection": "Incorrect or impossible execution and concrete security/destructive risk block launch; no agent-defined adoption gate"
+}

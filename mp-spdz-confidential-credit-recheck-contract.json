@@ -1,0 +1,45 @@
+{
+  "contract_id": "umbra-confidential-credit-factual-logic-v2",
+  "stage": "RUN_ROUGH_END_TO_END_AND_OBSERVE_FINAL_METRIC",
+  "objective": "Recheck corrected currency signs and factual reason flags using the same verified frozen-Gemma encodings and learned decision weights; no retraining",
+  "compute_parties": 3,
+  "corrupt_threshold": 1,
+  "runtime_engine": "spdz-wise",
+  "model_profile": "official-270m",
+  "architecture": "secret-target-ref-sysprompt-p0-reveal",
+  "population": {
+    "training": 64,
+    "holdout": 32,
+    "authored_evaluation": [
+      "horizon-balloon",
+      "clear-water",
+      "double-pledge",
+      "dry-well"
+    ],
+    "training_seed": 2026101501,
+    "holdout_seed": 2026101502
+  },
+  "primary_metric": "Native decision and exact factual5flag agreement on the same36 development evaluation cases; paired before/after, latency/communication; no fresh generalization claim",
+  "single_change": "Correct boundary comparisons and derive reason flags from secret factual features plus selected class, retaining exact P0 output and original inputs/learned weights",
+  "reference": [
+    "https://github.com/data61/MP-SPDZ",
+    "https://huggingface.co/google/gemma-3-270m-it"
+  ],
+  "constraints": [
+    "Frozen original Gemma and exact parent publicweights/input hashes preserved",
+    "No LLM inference or training rerun; encoder artifact reuse explicitly recorded",
+    "No nonzero4000JPY comparison deadband; declaredQ24 resolution remains",
+    "Exact4class and factual5flags only toP0; class-onlyRR unsupported for combined output",
+    "Synthetic only; same32holdout reused in development and4 authored cases",
+    "No adoption threshold"
+  ],
+  "prediction": {
+    "decision_accuracy_all_36": 1.0,
+    "logic_exact_accuracy_all_36": 1.0,
+    "native_seconds": 0.5,
+    "end_to_end_seconds": 6
+  },
+  "likely_prediction_error": "Secure probabilistic truncation might affect comparisons at represented near-zero values; no claim of exact1JPY arithmetic",
+  "promotion": "smoke_only; a correction check on reused development cases, not general accuracy confirmation",
+  "rejection": "Execution blocked only for incorrect/impossible execution, invalid evidence or concrete security/destructive risk; metric values do not reject possibilities"
+}

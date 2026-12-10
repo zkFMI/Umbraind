@@ -1,0 +1,136 @@
+# Gemma-derived inference on zkFMI's pinned MP-SPDZ runtime.
+# Protocol, secure arithmetic, truncation, comparison, and private output are
+# provided by MP-SPDZ. Only the model operator composition is Umbra-specific.
+from Compiler.types import sfix, cfix, sint, Matrix, Array, MemValue
+from Compiler.library import for_range, public_input, print_ln, print_ln_to
+from Compiler import mpc_math
+import math
+
+sfix.set_precision(24, 48)
+cfix.set_precision(24, 48)
+SEQ = int(program.args[1])
+LAYERS = int(program.args[2])
+START = int(program.args[3])
+H, FF, HEADS, D = 640, 2048, 4, 256
+assert SEQ in (6, 24) and LAYERS in (6, 18)
+assert START + LAYERS == 18
+
+def public_matrix(rows, columns):
+    value = Matrix(rows, columns, cfix)
+    @for_range(rows * columns)
+    def _(i):
+        value.assign_vector(cfix._new(public_input()), i)
+    return value
+
+def affine(x, w):
+    result = Matrix(x.sizes[0], w.sizes[0], sfix)
+    @for_range(x.sizes[0] * w.sizes[0])
+    def _(index):
+        row, col = index // w.sizes[0], index % w.sizes[0]
+        xv, wv = x[row].get_vector(), w[col].get_vector()
+        product = (xv.v * wv.v).sum()
+        result[row][col] = x[row][0].unreduced(product, w[col][0], n_summands=x.sizes[1]).reduce_after_mul()
+    return result
+
+def norm(x, w):
+    result = Matrix(x.sizes[0], x.sizes[1], sfix)
+    @for_range(x.sizes[0])
+    def _(row):
+        values = x[row].get_vector()
+        variance = (values * values).sum() / x.sizes[1]
+        inv = 1 / mpc_math.sqrt(variance + 1e-6)
+        result[row].assign_vector(values * inv * w.get_vector())
+    return result
+
+def rope(x, n_heads, theta):
+    result = Matrix(SEQ, n_heads * D, sfix)
+    # Positions and angles are public; no private activation is opened.
+    for pos in range(SEQ):
+        for head in range(n_heads):
+            for dim in range(0, D, 2):
+                angle = pos * theta ** (-dim / D)
+                a, b = x[pos][head * D + dim], x[pos][head * D + dim + 1]
+                result[pos][head * D + dim] = a * math.cos(angle) - b * math.sin(angle)
+                result[pos][head * D + dim + 1] = b * math.cos(angle) + a * math.sin(angle)
+    return result
+
+def attention(x, weights, layer_index):
+    q = affine(x, weights['q'])
+    k = affine(x, weights['k'])
+    v = affine(x, weights['v'])
+    q_heads = Matrix(SEQ * HEADS, D, sfix, address=q.address)
+    qn = norm(q_heads, weights['q_norm'])
+    q = Matrix(SEQ, HEADS * D, sfix, address=qn.address)
+    k = norm(k, weights['k_norm'])
+    # Existing Gemma schedule: every sixth layer has full attention.
+    # Both sequence lengths are below its 512-token sliding window.
+    local_q, local_k = rope(q, HEADS, 10000.0), rope(k, 1, 10000.0)
+    full_q, full_k = rope(q, HEADS, 1000000.0), rope(k, 1, 1000000.0)
+    full = ((layer_index + START + 1) % 6 == 0)
+    q.assign_vector(full.if_else(full_q.get_vector(), local_q.get_vector()))
+    k.assign_vector(full.if_else(full_k.get_vector(), local_k.get_vector()))
+    result = Matrix(SEQ, HEADS * D, sfix)
+    # Static causal shape; future positions never enter the normalization.
+    for pos in range(SEQ):
+        for head in range(HEADS):
+            scores = Array(pos + 1, sfix)
+            for key in range(pos + 1):
+                qv = q[pos].get_vector(head * D, D)
+                scores[key] = sfix.dot_product(qv, k[key]) / math.sqrt(D)
+            maximum = scores[0]
+            for key in range(1, pos + 1):
+                maximum = (scores[key] > maximum).if_else(scores[key], maximum)
+            exps = Array(pos + 1, sfix)
+            for key in range(pos + 1):
+                exps[key] = mpc_math.exp2_fx((scores[key] - maximum) * math.log2(math.e))
+            probabilities = exps.get_vector() / exps.get_vector().sum()
+            @for_range(D)
+            def _(dim):
+                result[pos][head * D + dim] = sfix.dot_product(probabilities, [v[key][dim] for key in range(pos + 1)])
+    return affine(result, weights['o'])
+
+hidden = Matrix(SEQ, H, sfix)
+for party in range(3):
+    local = Matrix(SEQ // 3, H, sfix)
+    local.input_from(party)
+    hidden.assign_vector(local.get_vector(), party * (SEQ // 3) * H)
+
+residual = cfix._new(public_input())
+@for_range(LAYERS)
+def _(layer):
+    weights = {}
+    for name, rows, cols in (
+        ('q', HEADS * D, H), ('k', D, H), ('v', D, H), ('o', H, HEADS * D),
+        ('gate', FF, H), ('up', FF, H), ('down', H, FF),
+        ('q_norm', 1, D), ('k_norm', 1, D),
+        ('attn_norm', 1, H), ('post_attn_norm', 1, H),
+        ('ffn_norm', 1, H), ('post_ffn_norm', 1, H),
+    ):
+        weights[name] = public_matrix(rows, cols)
+    attn = attention(norm(hidden, weights['attn_norm']), weights, layer)
+    hidden.assign_vector(hidden.get_vector() + residual * norm(attn, weights['post_attn_norm']).get_vector())
+    front = norm(hidden, weights['ffn_norm'])
+    gate, up = affine(front, weights['gate']), affine(front, weights['up'])
+    values = gate.get_vector()
+    inner = 0.79788456 * (values + 0.044715 * values * values * values)
+    gate.assign_vector(0.5 * values * (1 + mpc_math.tanh(inner)) * up.get_vector())
+    ff = affine(gate, weights['down'])
+    hidden.assign_vector(hidden.get_vector() + residual * norm(ff, weights['post_ffn_norm']).get_vector())
+    print_ln('UMBRA_LAYER %s', layer + START + 1)
+
+final_norm = public_matrix(1, H)
+head = public_matrix(4, H)
+bias = public_matrix(1, 4)
+pooled = Matrix(1, H, sfix)
+@for_range(H)
+def _(dim):
+    pooled[0][dim] = sum(hidden[pos][dim] for pos in range(SEQ)) / SEQ
+logits = affine(norm(pooled, final_norm), head)
+values = logits.get_vector() + bias.get_vector()
+winner, best = sint(0), values[0]
+for index in range(1, 4):
+    larger = values[index] > best
+    winner = larger.if_else(index, winner)
+    best = larger.if_else(values[index], best)
+# Only the applicant party receives the class; no logits/hidden states are opened.
+print_ln_to(0, 'UMBRA_CLASS %s', winner.reveal_to(0))

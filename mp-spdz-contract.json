@@ -1,0 +1,47 @@
+{
+  "contract_id": "umbra-original270m-mpc-v4",
+  "stage": "RUN_ROUGH_END_TO_END_AND_OBSERVE_FINAL_METRIC",
+  "objective": "Execute original Gemma3 270M all18 layers with declared fixed-point quantization and original LM head constrained to the four authorized classes, through malicious-secure three-party MPC",
+  "compute_parties": 3,
+  "corrupt_threshold": 1,
+  "protocol": "SPDZ-wise replicated ring with pinned zkFMI hybrid TLS",
+  "first_population": [
+    "horizon-balloon"
+  ],
+  "primary_metric": "Applicant-only MPC class equals official constrained-reference class and authored expected class; separately record reference fidelity and authored task agreement and maximum absolute constrained-logit error <=0.1",
+  "first_mode": "Original18-layer causal model on owner-local evidence embeddings; last token original LM head restricted to A/B/C/D",
+  "baseline": "Official HuggingFace Gemma3ForCausalLM float32 eager execution on identical concatenated token IDs. Legacy scaled six-layer trials are separate protocol tradeoff evidence, not original-model fidelity evidence.",
+  "truth_provider": "authored synthetic case plus exact existing plaintext path; not independent real-world credit truth",
+  "prediction": 1,
+  "likely_prediction_error": "Generic fixed-point nonlinear range or long-context execution cost; original270M itself may fail the authored classification",
+  "hard_gates": [
+    "Three native SPDZ-wise parties actually execute, tolerating one malicious party; no semi-honest substitution",
+    "Only per-party private input is mounted in each container",
+    "No reveal of hidden activations or logits",
+    "Only party 0 receives the class and the explicitly declared public-synthetic conformance scalar",
+    "Pinned image and hybrid TLS receipt verified",
+    "No fallback model, fake preprocessing, or plaintext replacement for secret operators",
+    "Original official weights and tied LM head available; no training during launch",
+    "No projection scaling, norm clipping, custom trained head, local-front shortcut or mean pooling",
+    "All18 official transformer layers execute, with original LM-head rows for the four allowed labels",
+    "Exact checkpoint provenance, token IDs, per-owner token counts and quantization recorded",
+    "Preserve model-quality failures; no case-specific prompt/label corrections or retraining"
+  ],
+  "candidate_arithmetic": "MP-SPDZ sfix f24 k48, 128-bit ring; unscaled checkpoint projections, original 1+norm weights, residual1, half-rotation RoPE, causal/sliding masks, upstream sqrt/tanh/exp2. Declared uniform fixed-point quantization is permitted.",
+  "promotion": "First result is smoke_only, rejected or blocked; a single authored case cannot establish model accuracy or production acceptance. Compare tradeoffs without an invented latency threshold. User approved three parties with one malicious corruption.",
+  "preflight": "Bind exact original-model contract, source/image and cached-checkpoint provenance, atomically claim a fresh run and immediately export official reference, compile and execute full declared candidate. No isolated metric substitute.",
+  "postflight": "Hash logs and public receipts, verify output recipient and class, and append one result to runs/ledger.jsonl",
+  "runtime_engine": "spdz-wise",
+  "tradeoff_metrics": [
+    "Final class against exact plaintext reference and authored synthetic expected class",
+    "Total wall-clock duration",
+    "Model/export and compilation duration separately",
+    "Native secure execution including preprocessing; do not label it online-only",
+    "Native per-party data sent; no latency acceptance threshold requested"
+  ],
+  "model_profile": "official-270m",
+  "public_synthetic_conformance": true,
+  "max_abs_logit_error": 0.1,
+  "numerical_prediction": 0.01,
+  "conformance_boundary": "All fixture documents, owner inputs and reference logits are authored synthetic/public data. The circuit may reveal aggregate max logit error only to party0; never reveal logits or hidden activations. This benchmark-only output is not part of the production applicant output policy."
+}

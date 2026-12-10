@@ -1,0 +1,205 @@
+# Integer-yen Confidential Multi-Party Credit Decision & Logic Circuit (Gemma 3 270M + MP-SPDZ).
+# Input 1 (Party 0 ONLY): Credit Target Data T (facility, horizon selector, P0 target LLM representation).
+# Input 2 (Parties 0, 1, 2): Confidential System Prompts S_i (policy gates + LLM prompt representation).
+# Input 3 (Parties 0, 1, 2): Confidential Reference Data R_i (multi-horizon schedules, instruments, LLM ref representation).
+# Output (Party 0 ONLY via reveal_to(0)): 4-class Credit Decision Verdict + 5-flag Decision Logic.
+from Compiler.types import sfix, cfix, sint, Matrix
+from Compiler.library import for_range, public_input, print_ln_to, break_point
+
+program.use_split(3)
+sfix.set_precision(24, 48)
+cfix.set_precision(24, 48)
+
+CASES = int(program.args[1])
+SAME = int(program.args[2]) if len(program.args) > 2 else 2**32
+OTHER = int(program.args[3]) if len(program.args) > 3 else 0
+assert 1 <= CASES <= 256
+# Exact reason flags leak information even if only the class is randomized.
+# Do not advertise a DP mechanism for the combined response.
+assert SAME == 2**32 and OTHER == 0
+
+F = 1 << 24
+TARGET_DIM = 9
+PROMPT_DIM = 8
+REF_DIM = 28
+JOINT_DIM = 48
+HIDDEN_DIM = 32
+OUT_DIM = 9
+
+# 1. Credit Target Data T: input exclusively from Party 0 (applicant bank).
+target = Matrix(CASES, TARGET_DIM, sfix)
+raw_target = sint.Array(CASES * TARGET_DIM)
+raw_target.input_from(0)
+@for_range(CASES)
+def _(row):
+    target[row].assign_vector(sfix._new(raw_target.get_vector(row * TARGET_DIM, TARGET_DIM)))
+facility_yen = sint.Array(CASES)
+facility_yen.input_from(0)
+break_point('p0-target-input-ready')
+
+# 2. System Prompts S_i and Reference Data R_i: input from all 3 parties (0, 1, 2).
+prompts = [Matrix(CASES, PROMPT_DIM, sfix) for _ in range(3)]
+refs = [Matrix(CASES, REF_DIM, sfix) for _ in range(3)]
+yen = [Matrix(CASES, 14, sint) for _ in range(3)]
+for party in range(3):
+    raw_p = sint.Array(CASES * PROMPT_DIM)
+    raw_p.input_from(party)
+    raw_r = sint.Array(CASES * REF_DIM)
+    raw_r.input_from(party)
+    @for_range(CASES)
+    def _(row):
+        prompts[party][row].assign_vector(sfix._new(raw_p.get_vector(row * PROMPT_DIM, PROMPT_DIM)))
+        refs[party][row].assign_vector(sfix._new(raw_r.get_vector(row * REF_DIM, REF_DIM)))
+    yen[party].input_from(party)
+break_point('all-party-prompt-and-ref-inputs-ready')
+
+# 3. Secret Cross-Party Policy x Target Horizon x Reference Alignment inside MPC.
+joint = Matrix(CASES, JOINT_DIM, sfix)
+TH_POS = 0
+TH_NEG = 0
+TH_ONE_HALF = 25165824
+TH_HALF = 8388608
+
+@for_range(CASES)
+def _(c):
+    g_res = prompts[0][c][0] + prompts[1][c][0] + prompts[2][c][0]
+    g_hor = prompts[0][c][1] + prompts[1][c][1] + prompts[2][c][1]
+    g_cond = prompts[0][c][2] + prompts[1][c][2] + prompts[2][c][2]
+    g_ovl = prompts[0][c][3] + prompts[1][c][3] + prompts[2][c][3]
+
+    raw_out = sum(
+        target[c][1 + h] * (refs[0][c][2 + h] + refs[1][c][2 + h] + refs[2][c][2 + h])
+        for h in range(4)
+    )
+    raw_conf = sum(
+        target[c][1 + h] * (refs[0][c][6 + h] + refs[1][c][6 + h] + refs[2][c][6 + h])
+        for h in range(4)
+    )
+    raw_cond = sum(
+        target[c][1 + h] * (refs[0][c][10 + h] + refs[1][c][10 + h] + refs[2][c][10 + h])
+        for h in range(4)
+    )
+
+    avail = refs[0][c][0] + refs[1][c][0] + refs[2][c][0]
+    restrict = refs[0][c][1] + refs[1][c][1] + refs[2][c][1]
+    cash_net = avail - g_res * restrict
+    outflow = g_hor * raw_out
+    conditional = g_cond * raw_cond
+    confirmed = raw_conf + (raw_cond - conditional)
+    facility = target[c][0]
+    need = outflow + facility
+    margin_uncond = cash_net + confirmed - need
+    margin_total = margin_uncond + conditional
+
+    dup_flags = [
+        (refs[0][c][14 + k] + refs[1][c][14 + k] + refs[2][c][14 + k]).v.greater_than(TH_ONE_HALF, bit_length=64)
+        for k in range(8)
+    ]
+    ovl_count = sfix._new(sum(dup_flags) * F)
+    ovl_gated = g_ovl * ovl_count
+
+    # Accounting uses integer JPY BEFORE any neural Q24 approximation.
+    reserve_gate = g_res.v.greater_than(TH_HALF, bit_length=64)
+    horizon_gate = g_hor.v.greater_than(TH_HALF, bit_length=64)
+    condition_gate = g_cond.v.greater_than(TH_HALF, bit_length=64)
+    selected = [(target[c][1+h].v == F) for h in range(4)]
+    exact_out = horizon_gate * sum(selected[h] * sum(yen[p][c][2+h] for p in range(3)) for h in range(4))
+    raw_cond_yen = sum(selected[h] * sum(yen[p][c][10+h] for p in range(3)) for h in range(4))
+    exact_cond = condition_gate * raw_cond_yen
+    exact_conf = sum(selected[h] * sum(yen[p][c][6+h] for p in range(3)) for h in range(4)) + raw_cond_yen - exact_cond
+    exact_cash = sum(yen[p][c][0] for p in range(3)) - reserve_gate * sum(yen[p][c][1] for p in range(3))
+    exact_need = exact_out + facility_yen[c]
+    has_balloon = sfix._new(exact_out.greater_than(0, bit_length=64) * F)
+    has_cond = sfix._new(exact_cond.greater_than(0, bit_length=64) * F)
+    has_ovl = sfix._new(ovl_gated.v.greater_than(TH_HALF, bit_length=64) * F)
+    short_uncond = sfix._new((exact_cash + exact_conf - exact_need).less_than(0, bit_length=64) * F)
+    short_total = sfix._new((exact_cash + exact_conf + exact_cond - exact_need).less_than(0, bit_length=64) * F)
+
+    joint[c][0] = cash_net
+    joint[c][1] = restrict
+    joint[c][2] = outflow
+    joint[c][3] = confirmed
+    joint[c][4] = conditional
+    joint[c][5] = facility
+    joint[c][6] = need
+    joint[c][7] = margin_uncond
+    joint[c][8] = margin_total
+    joint[c][9] = ovl_gated
+    joint[c][10] = has_balloon
+    joint[c][11] = has_cond
+    joint[c][12] = has_ovl
+    joint[c][13] = short_uncond
+    joint[c][14] = short_total
+    joint[c][15] = g_res
+    joint[c].assign_vector(target[c].get_vector(5, 4), 16)
+    joint[c][20] = g_hor
+    joint[c][21] = g_cond
+    joint[c][22] = g_ovl
+    for d in range(4):
+        joint[c][23 + d] = prompts[0][c][4 + d] + prompts[1][c][4 + d] + prompts[2][c][4 + d]
+    joint[c][27] = refs[0][c][0] - refs[0][c][1]
+    joint[c][28] = refs[1][c][0] - refs[1][c][1]
+    joint[c][29] = refs[2][c][0] - refs[2][c][1]
+    joint[c].assign_vector(refs[0][c].get_vector(22, 6), 30)
+    joint[c].assign_vector(refs[1][c].get_vector(22, 6), 36)
+    joint[c].assign_vector(refs[2][c].get_vector(22, 6), 42)
+break_point('secret-interaction-ready')
+
+def public_matrix(rows, cols):
+    result = Matrix(rows, cols, cfix)
+    @for_range(rows * cols)
+    def _(i):
+        result.assign_vector(cfix._new(public_input()), i)
+    return result
+
+def affine(x, weight, bias):
+    products = Matrix(CASES, weight.sizes[0], sint)
+    @for_range(CASES)
+    def _(row):
+        values = x[row].get_vector().v
+        @for_range(weight.sizes[0])
+        def _(col):
+            products[row][col] = (values * weight[col].get_vector().v).sum()
+    break_point('confidential-affine-products')
+    result = Matrix(CASES, weight.sizes[0], sfix)
+    @for_range(CASES)
+    def _(row):
+        value = x[row][0].unreduced(products[row].get_vector(), weight[0][0],
+                                    n_summands=x.sizes[1]).reduce_after_mul()
+        result[row].assign_vector(value + bias.get_vector())
+    break_point('confidential-affine-reduction')
+    return result
+
+w1 = public_matrix(HIDDEN_DIM, JOINT_DIM)
+b1 = public_matrix(1, HIDDEN_DIM)
+w2 = public_matrix(OUT_DIM, HIDDEN_DIM)
+b2 = public_matrix(1, OUT_DIM)
+
+first = affine(joint, w1, b1[0])
+values = first.get_vector()
+first.assign_vector((values > 0).if_else(values, 0))
+break_point('confidential-relu')
+scores = affine(first, w2, b2[0])
+
+@for_range(CASES)
+def _(case):
+    best, winner = scores[case][0].v, sint(0)
+    for j in range(1, 4):
+        greater = scores[case][j].v.greater_than(best, bit_length=64)
+        best = greater.if_else(scores[case][j].v, best)
+        winner = greater.if_else(j, winner)
+    if OTHER > 0:
+        draw = sint.get_random_int(32)
+        offset = sum(1 - draw.less_than(t, bit_length=33)
+                     for t in (SAME, SAME + OTHER, SAME + 2 * OTHER))
+        winner = winner + offset
+        winner = winner - 4 * winner.greater_equal(4, bit_length=4)
+    logic_0 = joint[case][10].v.greater_than(0, bit_length=64)
+    logic_1 = joint[case][11].v.greater_than(0, bit_length=64)
+    logic_2 = joint[case][12].v.greater_than(0, bit_length=64)
+    logic_3 = (winner == 1) * logic_1 * joint[case][13].v.greater_than(0, bit_length=64)
+    logic_4 = (winner == 3) * joint[case][14].v.greater_than(0, bit_length=64)
+    print_ln_to(0, 'UMBRA_DECISION_CLASS %s %s', case, winner.reveal_to(0))
+    print_ln_to(0, 'UMBRA_DECISION_LOGIC %s %s %s %s %s %s', case,
+                logic_0.reveal_to(0), logic_1.reveal_to(0), logic_2.reveal_to(0),
+                logic_3.reveal_to(0), logic_4.reveal_to(0))

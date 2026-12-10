@@ -1,0 +1,169 @@
+# Final original Transformer block over every padded owner token.
+# Same affine/norm kernels as gemma_official; only dead output rows are omitted.
+from Compiler.types import sfix, cfix, sint, regint, Matrix, Array
+from Compiler.library import for_range, for_range_opt_multithread, public_input, print_ln, print_ln_to, break_point
+from Compiler import mpc_math, util
+import math, sys
+sys.path.insert(0, 'Programs/Source')
+from gemma_numerics import rms_normalize, masked_softmax, gelu_rows
+
+CASES, SLOTS, SAME, OTHER = (int(x) for x in program.args[1:5])
+assert 1 <= CASES <= 4 and SLOTS == 512 and SAME + 3 * OTHER == 2**32
+SEQ, H, FF, HEADS, D = 3 * SLOTS, 640, 2048, 4, 256
+sfix.set_precision(24, 48)
+cfix.set_precision(24, 48)
+program.use_split(3)
+
+def public_matrix(rows, cols):
+    result = Matrix(rows, cols, cfix)
+    @for_range(rows * cols)
+    def _(i):
+        result.assign_vector(cfix._new(public_input()), i)
+    return result
+
+def affine(x, weight):
+    # At the pinned upstream revision Matrix.dot(sfix, cfix) falls back to
+    # mul_no_reduce(cfix), which actually truncates EVERY scalar product.
+    # Accumulate sint*cint products locally; use upstream secure truncation
+    # once per output. Reduce one row at a time to bound conversion workspace.
+    products = Matrix(x.sizes[0], weight.sizes[0], sint)
+    @for_range_opt_multithread(4, x.sizes[0])
+    def _(row):
+        values = x[row].get_vector().v
+        @for_range(weight.sizes[0])
+        def _(col):
+            products[row][col] = (values * weight[col].get_vector().v).sum()
+    break_point('affine-products-ready')
+    result = Matrix(x.sizes[0], weight.sizes[0], sfix)
+    @for_range(x.sizes[0])
+    def _(row):
+        result[row].assign_vector(x[row][0].unreduced(products[row].get_vector(), weight[0][0],
+                                                    n_summands=x.sizes[1]).reduce_after_mul())
+    break_point('affine-reduction-ready')
+    return result
+
+def secret_dot(x, weight):
+    # Use the same upstream matrix product and reduction, with a bounded
+    # number of output rows per VM instruction. Never split the inner sum.
+    result = Matrix(x.sizes[0], weight.sizes[1], sfix)
+    rows_per_block = 8
+    blocks, tail = divmod(x.sizes[0], rows_per_block)
+    @for_range(blocks)
+    def _(block):
+        start = block * rows_per_block
+        rows = Matrix(rows_per_block, x.sizes[1], sfix,
+                      address=x.address + start * x.sizes[1])
+        break_point('secret-dot-inputs-ready')
+        result.assign_vector(rows.dot(weight).get_vector(), start * weight.sizes[1])
+        break_point('secret-dot-block-ready')
+    if tail:
+        start = blocks * rows_per_block
+        rows = Matrix(tail, x.sizes[1], sfix, address=x.address + start * x.sizes[1])
+        break_point('secret-dot-tail-inputs-ready')
+        result.assign_vector(rows.dot(weight).get_vector(), start * weight.sizes[1])
+        break_point('secret-dot-tail-ready')
+    return result
+
+def norm(x, weight):
+    result = Matrix(x.sizes[0], x.sizes[1], sfix)
+    # Keep strict-order dependency graphs per row rather than unrolling
+    # hundreds of rows into a single compiler basic block.
+    @for_range(x.sizes[0])
+    def _(row):
+        values = x[row].get_vector()
+        result[row].assign_vector(rms_normalize(values, x.sizes[1]) * weight.get_vector())
+        break_point('rmsnorm-row')
+    return result
+
+
+# Fixed public positions in3 right-aligned owner frames. Validity is secret.
+cosines, sines = Array(SEQ * 128, cfix), Array(SEQ * 128, cfix)
+for base in range(0, SEQ * 128, 256):
+    cv, sv = [], []
+    for index in range(base, min(base + 256, SEQ * 128)):
+        pos, dim = divmod(index, 128)
+        angle = pos * 1000000.0 ** (-2 * dim / D)
+        cv.append(cfix(math.cos(angle)))
+        sv.append(cfix(math.sin(angle)))
+    cosines.assign(cv, base)
+    sines.assign(sv, base)
+    break_point('last-rope-public-table')
+
+def rope(x, heads, start_position):
+    rows = x.sizes[0]
+    result = Matrix(rows, heads * D, sfix)
+    @for_range(rows)
+    def _(row):
+        indices = regint.inc(heads * 128)
+        head, dim = indices // 128, indices % 128
+        offsets = head * D + dim
+        angles = (row + start_position) * 128 + dim
+        c, s = cosines.get(angles), sines.get(angles)
+        a, b = x[row].get(offsets), x[row].get(offsets + 128)
+        (a * c - b * s).store_in_mem(result.address + row * heads * D + offsets)
+        (b * c + a * s).store_in_mem(result.address + row * heads * D + offsets + 128)
+        break_point('last-rope-row')
+    return result
+
+@for_range(CASES)
+def evaluate_case(case):
+    hidden, valid = Matrix(SEQ, H, sfix), Array(SEQ, sint)
+    for party in range(3):
+        raw = Matrix(SLOTS, H, sint)
+        raw.input_from(party)
+        hidden.assign_vector(sfix._new(raw.get_vector()), party * SLOTS * H)
+        valid.assign_vector(sint.get_input_from(party, size=SLOTS), party * SLOTS)
+    print_ln('UMBRA_TAIL_STAGE %s inputs_ready', case)
+    weights = {}
+    for name, rows, cols in (
+        ('q', HEADS * D, H), ('k', D, H), ('v', D, H), ('o', H, HEADS * D),
+        ('gate', FF, H), ('up', FF, H), ('down', H, FF),
+        ('q_norm', 1, D), ('k_norm', 1, D), ('attn_norm', 1, H),
+        ('post_attn_norm', 1, H), ('ffn_norm', 1, H), ('post_ffn_norm', 1, H),
+    ):
+        weights[name] = public_matrix(rows, cols)
+    # Every input row contributes a possible K,V. Other query output rows
+    # cannot reach the selected final output and are exact dead computations.
+    front = norm(hidden, weights['attn_norm'])
+    query_row = Matrix(1, H, sfix)
+    query_row[0].assign_vector(front[SEQ - 1].get_vector())
+    q = affine(query_row, weights['q'])
+    qh = Matrix(HEADS, D, sfix, address=q.address)
+    qn = norm(qh, weights['q_norm'])
+    q = rope(Matrix(1, HEADS * D, sfix, address=qn.address), HEADS, SEQ - 1)
+    k = rope(norm(affine(front, weights['k']), weights['k_norm']), 1, 0)
+    v = affine(front, weights['v'])
+    print_ln('UMBRA_TAIL_STAGE %s projections_ready', case)
+    result = Matrix(1, HEADS * D, sfix)
+    @for_range(HEADS)
+    def _(head):
+        query = Matrix(1, D, sfix)
+        query[0].assign_vector(q[0].get_vector(head * D, D))
+        scores = secret_dot(query, k.transpose())
+        scaled = scores[0].get_vector() / 16
+        probabilities = Matrix(1, SEQ, sfix)
+        probabilities[0].assign_vector(masked_softmax(scaled, scaled[SEQ - 1], valid.get_vector()))
+        weighted = secret_dot(probabilities, v)
+        result[0].assign_vector(weighted[0].get_vector(), head * D)
+    print_ln('UMBRA_TAIL_STAGE %s attention_ready', case)
+    residual = Matrix(1, H, sfix)
+    residual[0].assign_vector(hidden[SEQ - 1].get_vector())
+    attn = affine(result, weights['o'])
+    residual.assign_vector(residual.get_vector() + norm(attn, weights['post_attn_norm']).get_vector())
+    front = norm(residual, weights['ffn_norm'])
+    gate, up = affine(front, weights['gate']), affine(front, weights['up'])
+    gelu_rows(gate, up)
+    ff = affine(gate, weights['down'])
+    residual.assign_vector(residual.get_vector() + norm(ff, weights['post_ffn_norm']).get_vector())
+    final_norm, lm_rows = public_matrix(1, H), public_matrix(4, H)
+    logits = affine(norm(residual, final_norm), lm_rows).get_vector()
+    winner, best = sint(0), logits[0]
+    for index in range(1, 4):
+        larger = logits[index] > best
+        winner = larger.if_else(index, winner)
+        best = larger.if_else(logits[index], best)
+    draw = sint.get_random_int(32)
+    offset = sum(1 - draw.less_than(t, bit_length=33) for t in (SAME, SAME + OTHER, SAME + 2 * OTHER))
+    released = winner + offset
+    released -= 4 * released.greater_equal(4, bit_length=4)
+    print_ln_to(0, 'UMBRA_DP_CLASS %s %s', case, released.reveal_to(0))

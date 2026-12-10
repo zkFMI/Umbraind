@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Umbraind — confidential syndicate review</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,520;0,9..144,640;1,9..144,520&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <header class="mast">
+    <div class="brand">
+      <svg class="seal" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="22" />
+        <path d="M14 30c4-10 16-10 20 0" />
+        <circle cx="24" cy="18" r="4" />
+      </svg>
+      <div>
+        <p class="wordmark">Umbraind</p>
+        <p class="tag">Confidential multi-party credit decision &amp; logic engine</p>
+      </div>
+    </div>
+    <p class="theme">BFSI · Credit Target T (1 bank) + Reference Data Rᵢ &amp; System Prompts Sᵢ (all 3) → reveal_to(0)</p>
+  </header>
+
+  <main>
+    <section class="lede">
+      <h1>One bank inputs the credit target. All three secret-share reference data &amp; system prompts. Only the applicant unblinds the verdict &amp; logic.</h1>
+      <p>
+        For every review, Harbor, Northbridge, and Cedar run a frozen <strong>Gemma 3 270M</strong> encoder on their own policy and reference inputs.
+        <strong>Harbor (Party 0) alone</strong> secret-shares the <em>Credit Target Data T</em> (facility amount, review horizon, purpose).
+        <strong>All three institutions (P₀, P₁, P₂)</strong> contribute their <em>Reference Data Rᵢ</em> and confidential <em>System Prompts Sᵢ</em>; Northbridge and Cedar do not receive <em>T</em>.
+        Inside 3-party MPC, the joint policy × horizon × reference network computes both the <strong>4-class Credit Decision Verdict</strong> and the <strong>5-flag Decision Logic</strong>, unblinded exclusively to Harbor via <code>reveal_to(0)</code>.
+      </p>
+      <p class="hint">Live synthetic inspector: the review button runs the original frozen 270M model and three native MP-SPDZ parties. Currency sums and shortage comparisons use exact integer JPY. All synthetic ledgers are visible here for inspection; the compute prototype currently runs on one host.</p>
+    </section>
+
+    <section class="cases" id="cases">
+      <div class="section-label">Synthetic syndicate cases</div>
+      <div class="case-grid" id="case-grid"></div>
+    </section>
+
+    <section class="query-bar" id="query-bar" hidden>
+      <div>
+        <div class="section-label">Credit Target Data T · Secret-shared ONLY by Harbor (Party 0 · input_from(0))</div>
+        <h2 id="query-title"></h2>
+        <p id="query-body"></p>
+      </div>
+      <button type="button" id="run" class="wax" disabled>Unseal a joint review</button>
+    </section>
+
+    <p id="review-status" role="status" aria-live="polite" hidden></p>
+    <a id="view-verdict" href="#verdict" hidden>View live verdict and reasons ↓</a>
+
+    <section class="vaults" id="vaults"></section>
+
+    <section class="stage" id="stage" hidden>
+      <div class="section-label">Native MPC · This request</div>
+      <p class="hint">The frozen model encodes the selected inputs anew. Three separate native processes run the secure fusion circuit; only P₀ receives its verdict and reason bits.</p>
+      <div class="party-grid" id="parties"></div>
+    </section>
+
+    <section class="compare" id="compare" hidden>
+      <div class="section-label">Method comparison · Current selected inputs</div>
+      <div class="method-grid" id="methods"></div>
+    </section>
+
+    <section class="scores" id="scores" hidden>
+      <div class="section-label">Measured execution · Current request</div>
+      <div class="score-grid" id="score-grid"></div>
+    </section>
+
+    <section class="verdict" id="verdict" hidden>
+      <div class="wax-card">
+        <p class="section-label">Live native result · Revealed only to Harbor</p>
+        <h2 id="verdict-label"></h2>
+        <p id="verdict-message"></p>
+        <div id="verdict-logic" class="logic-grid"></div>
+        <ul id="verdict-reasons"></ul>
+        <p class="local-note" id="verdict-local"></p>
+      </div>
+    </section>
+
+    <section class="limits">
+      <div class="section-label">Verification &amp; scope notes</div>
+      <ul>
+        <li>Each review generates fresh Gemma encodings, MPC protocol randomness, a unique run ID and a persisted execution receipt. Stored verdicts are not used as a fallback.</li>
+        <li>The public examples include equal funding, a one-yen shortage and a one-yen surplus. These are fixed synthetic purposes, not an interface for probing another bank’s ledger.</li>
+        <li>Gemma weights stay frozen. A separate learned fusion head and projections fitted on 64 synthetic training examples are reused; none of the displayed examples is used to fit them.</li>
+        <li>This is a synthetic prototype on one host. Independent operators, bank authentication and real-world model accuracy are not verified. The exact verdict and five reason bits do not provide output differential privacy.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Umbraind · AI Builder Cup 2026 · BFSI Confidential Multi-Party Credit Decision &amp; Logic · synthetic files only</p>
+  </footer>
+  <script src="/static/app.js?v=9"></script>
+</body>
+</html>

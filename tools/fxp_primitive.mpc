@@ -1,0 +1,65 @@
+# Diagnostic only. Same sfix(k=48, f=24) and local three-party split as
+# app/mpc/gemma_official.mpc. Isolates exp2_fx, sqrt, and fixed division
+# on values the plaintext probe showed leaving the sfix range. This file
+# is not part of the sealed model circuit.
+from Compiler.types import sfix, cfix, Matrix
+from Compiler.library import for_range, print_ln
+from Compiler import mpc_math
+
+sfix.set_precision(24, 48)
+cfix.set_precision(24, 48)
+program.use_split(3)
+
+
+def show(tag, value):
+    print_ln(tag + ' %s', value.reveal())
+    print_ln(tag + '_RAW %s', value.v.reveal())
+
+
+square_1e5 = sfix(100000) * sfix(100000)
+square_2e3 = sfix(2000) * sfix(2000)
+show('SQ_1e5', square_1e5)
+show('SQ_2e3', square_2e3)
+show('DIV_INRANGE', sfix(6400) / 640)
+show('DIV_SQ', square_1e5 / 640)
+show('SQRT_4', mpc_math.sqrt(sfix(4)))
+show('SQRT_INRANGE_SQ', mpc_math.sqrt(square_2e3))
+show('SQRT_BIG_SQ', mpc_math.sqrt(square_1e5 + sfix(1e-6)))
+
+for exponent in (0.0, -1.0, -8.0, -16.0, -31.0, -32.0, -33.0, -40.0, -77.59131396175664):
+    label = 'EXP2_' + str(exponent).replace('-', 'm').replace('.', 'p')
+    show(label, mpc_math.exp2_fx(sfix(exponent)))
+
+
+def spike_norm(tag, spike, width):
+    row = Matrix(1, width, sfix)
+    @for_range(width)
+    def _(i):
+        row[0][i] = sfix(0)
+    row[0][0] = sfix(spike)
+    values = row[0].get_vector()
+    total = (values * values).sum()
+    variance = total / width
+    root = mpc_math.sqrt(variance + 1e-6)
+    inverse = 1 / root
+    out0 = (values * inverse)[0]
+    show(tag + '_SUMSQ', total)
+    show(tag + '_VAR', variance)
+    show(tag + '_ROOT', root)
+    show(tag + '_INV', inverse)
+    show(tag + '_OUT0', out0)
+
+
+spike_norm('SPIKE', 100000, 640)
+
+moderate = Matrix(1, 8, sfix)
+@for_range(8)
+def _(i):
+    moderate[0][i] = sfix(3000)
+moderate_values = moderate[0].get_vector()
+moderate_sum = (moderate_values * moderate_values).sum()
+moderate_var = moderate_sum / 8
+show('ROW8_SUMSQ', moderate_sum)
+show('ROW8_VAR', moderate_var)
+show('ROW8_ROOT', mpc_math.sqrt(moderate_var + 1e-6))
+print_ln('PRIMITIVE_DONE')

@@ -1,0 +1,45 @@
+{
+  "contract_id": "umbra-confidential-credit-target-ref-sysprompt-v1",
+  "stage": "RUN_ROUGH_END_TO_END_AND_OBSERVE_FINAL_METRIC",
+  "objective": "Evaluate 3-party confidential credit decision and logic in MP-SPDZ where Party 0 alone secret-shares Credit Target Data T, all 3 parties secret-share Reference Data R_i and System Prompts S_i encoded by frozen Gemma 3 270M, and only Party 0 opens the 4-class Decision Verdict and 5-flag Decision Logic via reveal_to(0).",
+  "compute_parties": 3,
+  "corrupt_threshold": 1,
+  "runtime_engine": "spdz-wise",
+  "model_profile": "official-270m",
+  "architecture": "secret-target-ref-sysprompt-p0-reveal",
+  "population": {
+    "training": 64,
+    "holdout": 32,
+    "authored_evaluation": [
+      "horizon-balloon",
+      "clear-water",
+      "double-pledge",
+      "dry-well"
+    ],
+    "training_seed": 2026101501,
+    "holdout_seed": 2026101502
+  },
+  "primary_metric": "Decision class accuracy and exact 5-flag decision logic accuracy over all 36 unseen evaluation cases (32 holdout + 4 authored) revealed exclusively to Party 0 in native 3-party malicious MP-SPDZ, alongside ablations (solo P0 only, missing system prompts, missing target alignment).",
+  "single_change": "Separate inputs into 1-party Credit Target T (input_from(0) only) and 3-party System Prompts S_i + Reference Data R_i (input_from(0..2)), perform secret policy x horizon x reference alignment and common 2-layer neural decision+logic evaluation inside MP-SPDZ, and reveal both decision class and 5-flag logic exclusively to Party 0 via reveal_to(0).",
+  "reference": [
+    "https://github.com/data61/MP-SPDZ",
+    "https://huggingface.co/google/gemma-3-270m-it"
+  ],
+  "constraints": [
+    "Original Gemma 3 270M checkpoint fixed; no gradients on original parameters",
+    "Credit Target Data T is passed only to Party 0 encoder and input_from(0); Parties 1 and 2 never receive T",
+    "Reference Data R_i and System Prompt S_i are secret-shared by all 3 parties via input_from(0..2)",
+    "No authored or holdout evaluation data used for PCA fitting or neural head training",
+    "Decision verdict (4 classes) and decision logic (5 reason codes) revealed exclusively to Party 0 via reveal_to(0)",
+    "Parties 1 and 2 receive zero decision or logic output"
+  ],
+  "prediction": {
+    "decision_accuracy_all_36": 0.95,
+    "logic_exact_accuracy_all_36": 0.95,
+    "native_seconds": 0.4,
+    "end_to_end_seconds": 60
+  },
+  "likely_prediction_error": "Near-boundary synthetic cases or LLM continuous coordinate variance could cause minor discrepancies between training and unseen holdout",
+  "promotion": "smoke_only; no adoption decision or claim about real banking population",
+  "rejection": "Execution blocked only for incorrect/impossible execution, invalid evidence or concrete security/destructive risk; metric values do not reject possibilities"
+}

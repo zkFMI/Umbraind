@@ -1,0 +1,20 @@
+# Narrow build adaptation of zkFMI/qomm demo-network/Dockerfile at
+# a0c9c9d680effe255399ac9f05c49d46f566ddce. See docs/ZKFMI_REUSE.md.
+# BuildKit resolves local images by tag; the launcher verifies that this tag
+# is image sha256:ab89c2961944c71c86bde362dec0cf23849a8a872145c3deb897a4f01686a587.
+FROM qomm-optimistic:published-mpc-r6
+USER root
+RUN apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=5 update \
+    && apt-get install -y --no-install-recommends \
+       build-essential clang cmake yasm git libssl-dev libgmp-dev libsodium-dev \
+       libboost-dev libboost-thread-dev libboost-filesystem-dev libboost-iostreams-dev libntl-dev \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/MP-SPDZ
+# Preserve the exact zkFMI TLS adapter and libSPDZ, and add an upstream protocol
+# executable. The existing seven-party binary is retained for comparison.
+RUN sha256sum -c .pqc-tls.sha256 \
+    && make -j4 sy-rep-ring-party.x \
+    && sha256sum -c .pqc-tls.sha256 \
+    && sha256sum Networking/ssl_sockets.h libSPDZ.so sy-rep-ring-party.x > .umbra-sy.sha256 \
+    && git -c safe.directory=/opt/MP-SPDZ rev-parse HEAD > .umbra-upstream-revision
+USER qomm
