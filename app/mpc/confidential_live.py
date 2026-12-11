@@ -29,6 +29,7 @@ from app.mpc.learned_fusion_export import state_digest
 
 REVISION = "ac82b4e820549b854eebf28ce6dedaf9fdfa17b3"
 CHECKPOINT_SHA = "700b710a9a99c295ed546647aa81cacf9f81f4c573ea2be613a0e2517a44afab"
+PINNED_PROJECTION_SHA = "c0995ff98b84a253e82bd02a4736d0a8596dea15835b5a788bec0a27d0a3e7cb"
 ARTIFACT = Path(__file__).resolve().parents[1] / "data/confidential-credit-live"
 
 
@@ -90,13 +91,16 @@ def projection_identity(source, original_parameters):
             "evaluation_used": False, "fusion_training_executed": False}
 
 
-def load_projections(path, receipt_path, source, original_parameters):
+def load_projections(path, receipt_path, source, original_parameters,
+                     expected_sha256=PINNED_PROJECTION_SHA):
     receipt = json.loads(receipt_path.read_text())
     for name, expected in projection_identity(source, original_parameters).items():
         if receipt.get(name) != expected:
             raise RuntimeError(f"Recovered projections do not match the current {name}")
     payload = path.read_bytes()
     checksum = hashlib.sha256(payload).hexdigest()
+    if checksum != expected_sha256:
+        raise RuntimeError("Recovered projections differ from the pinned training artifact")
     if checksum != receipt.get("projection_sha256"):
         raise RuntimeError("Recovered projections changed")
     with np.load(io.BytesIO(payload), allow_pickle=False) as archive:
