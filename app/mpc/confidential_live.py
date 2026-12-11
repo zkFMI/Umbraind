@@ -17,6 +17,7 @@ import time
 import numpy as np
 
 from app.cases import get_case
+from app.features import inflow_bucket
 from app.mpc.confidential_credit_export import (
     CLASSES, F, HORIZONS, LOGIC_CODES, POLICY_ANCHORS, SYSTEM_PROMPTS,
     _fit_pca, _llm_embed_text, _extract_policy_gates_with_gemma,
@@ -39,15 +40,13 @@ def digest(path: Path) -> str:
 def reference_yen(facts: dict) -> list[int]:
     """No float conversion, division, or quantization in the accounting input."""
     amounts = [facts["available_cash"], facts["restricted_cash"]]
-    for field, conditional in (("scheduled_outflows", None), ("expected_inflows", False), ("expected_inflows", True)):
-        for h in HORIZONS:
-            items = facts.get(field, [])
-            amounts.append(sum(
-                item["amount"] for item in items
-                if (item["month_offset"] is None or
-                    (0 <= item["month_offset"] <= h if conditional is None else item["month_offset"] <= h))
-                and (conditional is None or (item["condition"] != "none") == conditional)
-            ))
+    for horizon in HORIZONS:
+        amounts.append(sum(item["amount"] for item in facts.get("scheduled_outflows", [])
+                           if item["month_offset"] is None or 0 <= item["month_offset"] <= horizon))
+    for bucket in ("confirmed", "conditional"):
+        for horizon in HORIZONS:
+            amounts.append(sum(item["amount"] for item in facts.get("expected_inflows", [])
+                               if inflow_bucket(item["month_offset"], item["condition"], horizon) == bucket))
     if any(type(x) is not int for x in amounts):
         raise ValueError("Currency must be integer JPY")
     # k=48/f=24 neural arithmetic needs bounded encoded feature magnitudes.

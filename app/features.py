@@ -40,15 +40,23 @@ def _horizon_outflow(facts: BankFacts, horizon: int) -> int:
     return total
 
 
+def inflow_bucket(month_offset: int | None, condition: str, horizon: int) -> str | None:
+    """Classify expected receipts for one forward-looking funding horizon."""
+    if month_offset is not None and not 0 <= month_offset <= horizon:
+        return None
+    if month_offset is None or condition != "none":
+        return "conditional"
+    return "confirmed"
+
+
 def _inflows(facts: BankFacts, horizon: int) -> tuple[int, int]:
     confirmed = 0
     conditional = 0
     for item in facts.expected_inflows:
-        if item.month_offset is not None and item.month_offset > horizon:
-            continue
-        if item.condition in {"inspection", "covenant", "unknown"}:
+        bucket = inflow_bucket(item.month_offset, item.condition, horizon)
+        if bucket == "conditional":
             conditional += item.amount
-        else:
+        elif bucket == "confirmed":
             confirmed += item.amount
     return confirmed, conditional
 

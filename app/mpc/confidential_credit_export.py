@@ -19,7 +19,7 @@ import numpy as np
 
 from app.cases import get_case
 from app.extract import heuristic_extract
-from app.features import AMOUNT_UNIT, INSTRUMENT_CATALOG, pack_features
+from app.features import AMOUNT_UNIT, INSTRUMENT_CATALOG, inflow_bucket, pack_features
 from app.oracle import decide, reason_codes
 from app.schemas import BankFacts, Inflow, Outflow, Query
 from app.mpc.official_spdz_export import (
@@ -224,16 +224,10 @@ def reference_scalars(facts: dict) -> np.ndarray:
             item.amount for item in f_obj.scheduled_outflows
             if item.month_offset is None or 0 <= item.month_offset <= h
         )
-        conf_h = sum(
-            item.amount for item in f_obj.expected_inflows
-            if (item.month_offset is None or item.month_offset <= h)
-            and item.condition not in {"inspection", "covenant", "unknown"}
-        )
-        cond_h = sum(
-            item.amount for item in f_obj.expected_inflows
-            if (item.month_offset is None or item.month_offset <= h)
-            and item.condition in {"inspection", "covenant", "unknown"}
-        )
+        conf_h = sum(item.amount for item in f_obj.expected_inflows
+                     if inflow_bucket(item.month_offset, item.condition, h) == "confirmed")
+        cond_h = sum(item.amount for item in f_obj.expected_inflows
+                     if inflow_bucket(item.month_offset, item.condition, h) == "conditional")
         out_by_h.append(float(out_h) / AMOUNT_UNIT)
         conf_by_h.append(float(conf_h) / AMOUNT_UNIT)
         cond_by_h.append(float(cond_h) / AMOUNT_UNIT)

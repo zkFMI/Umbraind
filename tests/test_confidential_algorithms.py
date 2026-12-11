@@ -59,8 +59,8 @@ def test_encoder_horizon_and_condition_match_schema():
     ])
     scalar = reference_scalars(_facts_payload(facts)) * AMOUNT_UNIT
     np.testing.assert_allclose(scalar[2:6], [7] * 4)
-    np.testing.assert_allclose(scalar[6:10], [17] * 4)
-    np.testing.assert_allclose(scalar[10:14], [19] * 4)
+    np.testing.assert_allclose(scalar[6:10], [0] * 4)
+    np.testing.assert_allclose(scalar[10:14], [36] * 4)
 
 
 def test_unrepresentable_collateral_is_not_silently_discarded():
@@ -109,12 +109,14 @@ def test_unsafe_blas_integer_range_uses_exact_same_matrix_product():
                                   fast.reconstruct(fast.affine_public(shares, weights)))
 
 
-def test_live_reference_accepts_unspecified_month_and_separates_confirmed_inflow():
+def test_live_reference_classifies_unspecified_month_as_conditional_inflow():
     case = get_case("clear-water")
     facts = deepcopy(case.fallback_facts())
+    facts[0].expected_inflows = []
+    baseline = _live_confidential_credit_mpc(facts, case.query)["reconstructed_p0_gates_m_jpy"]
     facts[0].expected_inflows = [Inflow(amount=4_000_000, month_offset=None, condition="none")]
     result = _live_confidential_credit_mpc(facts, case.query)
     # This is the legacy 1-process fixed-point demo, not native MP-SPDZ.
     summary = result["reconstructed_p0_gates_m_jpy"]
-    assert summary[3] > 0.09
-    assert abs(summary[4]) < 0.01
+    assert abs(summary[3] - baseline[3]) < 0.01
+    assert summary[4] - baseline[4] > 0.09
